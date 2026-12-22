@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Blockhaven</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:sans-serif}
+canvas{width:100%;height:100%;display:block}
+#x{position:fixed;left:50%;top:50%;color:#fff;transform:translate(-50%,-50%);font-size:22px;pointer-events:none}
+#ui{position:fixed;left:10px;top:10px;color:#fff;background:#0008;padding:8px 12px;border-radius:6px;font-size:13px}
+#bar{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);display:flex;gap:6px}
+#bar div{width:40px;height:40px;border:3px solid #0006;border-radius:4px;color:#fff;font-size:11px;text-align:right}
+#bar div.s{border-color:#fff}
+#start{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;background:#0009;color:#fff;cursor:pointer}
+</style></head><body>
+<canvas id="c"></canvas><div id="x">+</div>
+<div id="ui"><b>Blockhaven</b><br>WASD move · Space jump · Mouse look<br>Left click dig · Right click place · 1-6 pick block</div>
+<div id="bar"></div>
+<div id="start"><h1>Blockhaven</h1><p>Click to play</p></div>
+<script>
+const W=48,H=28,D=48;
+const COLORS=[null,[0.35,0.75,0.55],[0.55,0.38,0.25],[0.55,0.55,0.6],[0.9,0.82,0.55],[0.45,0.3,0.6],[0.95,0.5,0.3]];
+const NAMES=["","Moss","Soil","Slate","Dune","Amethyst","Ember"];
+const world=new Uint8Array(W*H*D);
+const idx=(x,y,z)=>x+W*(z+D*y);
+const get=(x,y,z)=>(x<0||y<0||z<0||x>=W||y>=H||z>=D)?0:world[idx(x,y,z)];
+const set=(x,y,z,v)=>{if(!(x<0||y<0||z<0||x>=W||y>=H||z>=D))world[idx(x,y,z)]=v};
+const s1=Math.random()*10,s2=Math.random()*10;
+for(let x=0;x<W;x++)for(let z=0;z<D;z++){
+ const h=Math.floor(9+3*Math.sin(x*0.15+s1)+3*Math.cos(z*0.12+s2)+2*Math.sin((x+z)*0.07));
+ for(let y=0;y<=h;y++)set(x,y,z,y==h?(h<7?4:1):y>h-3?2:3);
+ if(h>8&&Math.random()<0.015){for(let t=1;t<5;t++)set(x,h+t,z,2);
+  for(let a=-2;a<=2;a++)for(let b=-2;b<=2;b++)for(let c=4;c<=6;c++)if(Math.abs(a)+Math.abs(b)+(c-4)<4&&get(x+a,h+c,z+b)==0)set(x+a,h+c,z+b,5);}
+}
+const cv=document.getElementById('c'),gl=cv.getContext('webgl');
+function sh(t,s){const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);return o}
+const pr=gl.createProgram();
+gl.attachShader(pr,sh(gl.VERTEX_SHADER,`attribute vec3 p;attribute vec3 c;uniform mat4 m;varying vec3 vc;varying float f;void main(){gl_Position=m*vec4(p,1.);vc=c;f=clamp(gl_Position.z/60.,0.,1.);}`));
+gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,`precision highp float;varying vec3 vc;varying vec3 wp;varying float f;float h(vec3 q){return fract(sin(dot(q,vec3(12.9898,78.233,37.719)))*43758.5453);}void main(){vec3 q=floor(wp*8.-0.001*sign(wp));float n=.85+.3*h(q);vec3 e=abs(fract(wp)-.5);float a=max(max(min(e.x,e.y),min(e.y,e.z)),min(e.x,e.z));float edge=a>.47?.75:1.;gl_FragColor=vec4(mix(vc*n*edge,vec3(.6,.8,.95),f),1.);}`));
+gl.linkProgram(pr);gl.useProgram(pr);
+const buf=gl.createBuffer();let count=0;
+const FACES=[[[1,0,0],[[1,0,0],[1,1,0],[1,1,1],[1,0,1]],.8],[[-1,0,0],[[0,0,1],[0,1,1],[0,1,0],[0,0,0]],.8],
+[[0,1,0],[[0,1,0],[0,1,1],[1,1,1],[1,1,0]],1],[[0,-1,0],[[0,0,0],[1,0,0],[1,0,1],[0,0,1]],.5],
+[[0,0,1],[[1,0,1],[1,1,1],[0,1,1],[0,0,1]],.65],[[0,0,-1],[[0,0,0],[0,1,0],[1,1,0],[1,0,0]],.65]];
+function mesh(){const v=[];
+ for(let y=0;y<H;y++)for(let z=0;z<D;z++)for(let x=0;x<W;x++){const b=get(x,y,z);if(!b)continue;
+  const n=((x*7+y*13+z*5)%5)*0.02;
+  for(const[d,q,l]of FACES){if(get(x+d[0],y+d[1],z+d[2]))continue;const c=COLORS[b].map(k=>k*l+n);
+   for(const i of[0,1,2,0,2,3])v.push(x+q[i][0],y+q[i][1],z+q[i][2],...c);}}
+ gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(v),gl.STATIC_DRAW);count=v.length/6;}
+mesh();
+const pa=gl.getAttribLocation(pr,'p'),ca=gl.getAttribLocation(pr,'c');
+gl.enableVertexAttribArray(pa);gl.enableVertexAttribArray(ca);
+gl.vertexAttribPointer(pa,3,gl.FLOAT,false,24,0);gl.vertexAttribPointer(ca,3,gl.FLOAT,false,24,12);
+gl.enable(gl.DEPTH_TEST);
+function mul(a,b){const r=new Array(16);for(let i=0;i<4;i++)for(let j=0;j<4;j++){let s=0;for(let k=0;k<4;k++)s+=a[k*4+j]*b[i*4+k];r[i*4+j]=s}return r}
+const P={x:W/2,y:H,z:D/2,vy:0,yaw:0,pitch:0,g:false};let sel=1;
+const keys={};onkeydown=e=>{keys[e.code]=1;const n=+e.key;if(n>=1&&n<=6){sel=n;bar()}};onkeyup=e=>keys[e.code]=0;
+const st=document.getElementById('start');st.onclick=()=>cv.requestPointerLock();
+document.onpointerlockchange=()=>st.style.display=document.pointerLockElement?'none':'flex';
+onmousemove=e=>{if(!document.pointerLockElement)return;P.yaw+=e.movementX*0.0025;P.pitch=Math.max(-1.55,Math.min(1.55,P.pitch-e.movementY*0.0025))};
+function dir(){return[Math.sin(P.yaw)*Math.cos(P.pitch),Math.sin(P.pitch),-Math.cos(P.yaw)*Math.cos(P.pitch)]}
+function ray(){const o=[P.x,P.y+1.6,P.z],d=dir();let p=[Math.floor(o[0]),Math.floor(o[1]),Math.floor(o[2])],prev=null;
+ const step=d.map(Math.sign),tD=d.map(k=>Math.abs(1/k)),tM=[0,1,2].map(i=>((step[i]>0?p[i]+1-o[i]:o[i]-p[i]))*tD[i]);
+ for(let n=0;n<40;n++){if(get(...p))return{p,prev};prev=p.slice();const a=tM[0]<tM[1]?(tM[0]<tM[2]?0:2):(tM[1]<tM[2]?1:2);if(tM[a]>6)break;p[a]+=step[a];tM[a]+=tD[a];}return null}
+cv.oncontextmenu=e=>e.preventDefault();
+onmousedown=e=>{if(!document.pointerLockElement)return;const r=ray();if(!r)return;
+ if(e.button==0)set(...r.p,0);else if(e.button==2&&r.prev){const[x,y,z]=r.prev;
+  if(!(Math.floor(P.x)==x&&Math.floor(P.z)==z&&(y==Math.floor(P.y)||y==Math.floor(P.y+1))))set(x,y,z,sel)}mesh()};
+function solid(x,y,z){for(const dx of[-.3,.3])for(const dz of[-.3,.3])for(const dy of[0,.9,1.7])if(get(Math.floor(x+dx),Math.floor(y+dy),Math.floor(z+dz)))return true;return false}
+function bar(){document.getElementById('bar').innerHTML=COLORS.slice(1).map((c,i)=>`<div class="${i+1==sel?'s':''}" title="${NAMES[i+1]}" style="background:rgb(${c.map(k=>k*255|0)})">${i+1}</div>`).join('')}bar();
+let last=performance.now();
+function loop(t){const dt=Math.min((t-last)/1000,.05);last=t;
+ const sp=5*dt,f=(keys.KeyW?1:0)-(keys.KeyS?1:0),s=(keys.KeyD?1:0)-(keys.KeyA?1:0);
+ const mx=(Math.sin(P.yaw)*f+Math.cos(P.yaw)*s)*sp,mz=(-Math.cos(P.yaw)*f+Math.sin(P.yaw)*s)*sp;
+ if(!solid(P.x+mx,P.y,P.z))P.x+=mx;if(!solid(P.x,P.y,P.z+mz))P.z+=mz;
+ if(keys.Space&&P.g){P.vy=7.5;P.g=false}P.vy-=20*dt;const ny=P.y+P.vy*dt;
+ if(solid(P.x,ny,P.z)){if(P.vy<0){P.g=true;P.y=Math.floor(ny)+1-0.0001+0.0001;}P.vy=0}else{P.y=ny;P.g=false}
+ if(P.y<-10){P.y=H;P.vy=0}
+ cv.width=innerWidth;cv.height=innerHeight;gl.viewport(0,0,cv.width,cv.height);
+ gl.clearColor(.6,.8,.95,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+ const a=cv.width/cv.height,fv=1/Math.tan(0.6),nr=.05,fr=200;
+ const pm=[fv/a,0,0,0,0,fv,0,0,0,0,(fr+nr)/(nr-fr),-1,0,0,2*fr*nr/(nr-fr),0];
+ const cp=Math.cos(P.pitch),sp2=Math.sin(P.pitch),cy=Math.cos(P.yaw),sy=Math.sin(P.yaw);
+ const rx=[1,0,0,0,0,cp,-sp2,0,0,sp2,cp,0,0,0,0,1],ry=[cy,0,-sy,0,0,1,0,0,sy,0,cy,0,0,0,0,1];
+ const tr=[1,0,0,0,0,1,0,0,0,0,1,0,-P.x,-(P.y+1.6),-P.z,1];
+ gl.uniformMatrix4fv(gl.getUniformLocation(pr,'m'),false,mul(pm,mul(rx,mul(ry,tr))));
+ gl.drawArrays(gl.TRIANGLES,0,count);requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+</script></body></html>
